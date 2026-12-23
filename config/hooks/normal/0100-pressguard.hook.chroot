@@ -1,0 +1,9 @@
+#!/bin/sh
+set -e
+chmod 755 /usr/local/bin/pg-panel /usr/local/bin/pg-tor-browser /usr/local/sbin/pg-usb-guard
+chmod 440 /etc/sudoers.d/pressguard-hora
+visudo -cf /etc/sudoers.d/pressguard-hora
+systemctl enable nftables tor pg-usb.service
+for s in bluetooth cups cups-browsed avahi-daemon systemd-timesyncd ssh; do
+  systemctl disable "$s" 2>/dev/null || true
+done

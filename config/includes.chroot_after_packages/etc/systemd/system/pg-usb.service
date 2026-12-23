@@ -1,0 +1,6 @@
+[Unit]
+Description=Apagado al retirar el USB
+[Service]
+ExecStart=/usr/local/sbin/pg-usb-guard
+[Install]
+WantedBy=multi-user.target

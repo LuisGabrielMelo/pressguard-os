@@ -1,0 +1,1 @@
+SUBSYSTEM=="block", ACTION=="add|change", KERNEL=="sd*|nvme*|mmcblk*", ENV{ID_BUS}!="usb", ENV{UDISKS_IGNORE}="1", RUN+="/usr/sbin/blockdev --setro $env{DEVNAME}"

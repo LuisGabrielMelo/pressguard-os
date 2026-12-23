@@ -1,0 +1,7 @@
+live-boot live-config live-config-systemd user-setup sudo cryptsetup cryptsetup-initramfs
+xorg xfce4 xfce4-terminal xfce4-screensaver lightdm network-manager network-manager-gnome gnome-themes-extra gvfs thunar-volman
+firmware-linux firmware-iwlwifi firmware-realtek firmware-atheros firmware-brcm80211 firmware-mediatek
+tor nftables curl gnupg pinentry-gnome3
+libreoffice-writer libreoffice-calc libreoffice-l10n-es gimp audacity kdenlive ffmpeg libgomp1
+atril poppler-utils qpdf ocrmypdf tesseract-ocr-spa recoll zim
+keepassxc mat2 libimage-exiftool-perl python3-gi gir1.2-gtk-3.0

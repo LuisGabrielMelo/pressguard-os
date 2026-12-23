@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=PressGuard
+Exec=pg-panel
+Icon=security-high
+Categories=System;

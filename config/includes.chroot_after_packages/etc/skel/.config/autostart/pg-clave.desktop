@@ -1,0 +1,4 @@
+[Desktop Entry]
+Type=Application
+Name=Cambiar clave
+Exec=xfce4-terminal --hold --title="Clave actual: live - elegi una nueva" -x passwd

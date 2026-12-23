@@ -1,0 +1,157 @@
+#!/usr/bin/python3
+"""Panel de PressGuard: cada indicador hace una comprobación real."""
+import glob, json, os, secrets, socket, subprocess, threading, time
+from pathlib import Path
+import gi
+gi.require_version("Gtk", "3.0")
+from gi.repository import GLib, Gtk
+
+HOME = Path.home()
+MODELO = "/usr/local/share/pressguard/ggml-small.bin"
+
+def sh(*cmd):
+    return subprocess.run(cmd, capture_output=True, text=True)
+
+def cifrado():
+    if sh("findmnt", "-no", "SOURCE", "/home").stdout.startswith("/dev/mapper/"):
+        return True, "persistencia cifrada activa"
+    return None, "sin persistencia (todo se borra al apagar)"
+
+def firewall():
+    try:
+        socket.create_connection(("1.1.1.1", 443), 5).close()
+        return False, "FUGA: hay salida directa a internet"
+    except ConnectionRefusedError:
+        return True, "salida directa bloqueada"
+    except OSError:
+        return None, "no verificable (¿sin red?)"
+
+def tor():
+    r = sh("curl", "-s", "--max-time", "30", "--socks5-hostname", "127.0.0.1:9050",
+           "https://check.torproject.org/api/ip")
+    try:
+        if json.loads(r.stdout)["IsTor"] is True:
+            return True, "conectado"
+    except (ValueError, KeyError):
+        pass
+    return False, "sin conexión (revisá red y hora)"
+
+def discos():
+    internos = [d for d in glob.glob("/sys/block/*")
+                if os.path.basename(d).startswith(("sd", "nvme", "mmcblk"))
+                and "/usb" not in os.path.realpath(d)]
+    abiertos = [os.path.basename(d) for d in internos if Path(d, "ro").read_text().strip() != "1"]
+    if abiertos:
+        return False, "con escritura: " + ", ".join(abiertos)
+    return True, f"{len(internos)} en solo lectura"
+
+CHECKS = {"Cifrado": cifrado, "Firewall": firewall, "Tor": tor, "Discos internos": discos}
+
+class Panel(Gtk.Window):
+    def __init__(self):
+        super().__init__(title="PressGuard")
+        self.set_default_size(560, -1)
+        self.set_border_width(18)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        self.add(box)
+        self.labels = {n: Gtk.Label(xalign=0) for n in CHECKS}
+        for label in self.labels.values():
+            box.add(label)
+        flow = Gtk.FlowBox(max_children_per_line=2, selection_mode=Gtk.SelectionMode.NONE)
+        for texto, accion in [
+            ("Volver a comprobar", self.refrescar),
+            ("Tor Browser", lambda: subprocess.Popen(["pg-tor-browser"])),
+            ("Fuentes (KeePassXC)", lambda: subprocess.Popen(["keepassxc"])),
+            ("Nueva fuente", self.nueva_fuente),
+            ("Limpiar metadatos", self.limpiar),
+            ("Transcribir entrevista", self.transcribir),
+            ("Copia de seguridad cifrada", self.copia),
+            ("Apagar", lambda: subprocess.Popen(["xfce4-session-logout", "--halt"]))]:
+            b = Gtk.Button(label=texto)
+            b.connect("clicked", lambda _, a=accion: a())
+            flow.add(b)
+        box.add(flow)
+        self.refrescar()
+
+    def en_hilo(self, tarea, listo):
+        def correr():
+            try:
+                r = tarea()
+            except Exception as e:
+                r = (False, str(e))
+            GLib.idle_add(lambda: listo(r) and False)
+        threading.Thread(target=correr, daemon=True).start()
+
+    def pintar(self, nombre, r):
+        color = {True: "#5fd38d", False: "#ff6b6b", None: "#f0b84c"}[r[0]]
+        self.labels[nombre].set_markup(
+            f"<span foreground='{color}'>●</span> <b>{nombre}:</b> {GLib.markup_escape_text(r[1])}")
+
+    def refrescar(self):
+        for nombre, f in CHECKS.items():
+            self.pintar(nombre, (None, "comprobando…"))
+            self.en_hilo(f, lambda r, n=nombre: self.pintar(n, r))
+
+    def aviso(self, texto):
+        d = Gtk.MessageDialog(transient_for=self, buttons=Gtk.ButtonsType.OK, text=texto)
+        d.run()
+        d.destroy()
+
+    def elegir(self, titulo, carpeta=False):
+        accion = Gtk.FileChooserAction.SELECT_FOLDER if carpeta else Gtk.FileChooserAction.OPEN
+        d = Gtk.FileChooserDialog(title=titulo, transient_for=self, action=accion)
+        d.add_buttons("Cancelar", Gtk.ResponseType.CANCEL, "Elegir", Gtk.ResponseType.OK)
+        ruta = d.get_filename() if d.run() == Gtk.ResponseType.OK else None
+        d.destroy()
+        return ruta
+
+    def nueva_fuente(self):
+        if cifrado()[0] is not True:
+            return self.aviso("Sin persistencia cifrada no se crean fichas de fuentes.")
+        codigo = "F-" + "".join(secrets.choice("23456789ABCDEFGHJKMNPQRSTUVWXYZ") for _ in range(6))
+        for sub in ("entrevistas", "documentos"):
+            (HOME / "Fuentes" / codigo / sub).mkdir(parents=True, mode=0o700)
+        self.aviso(f"Fuente {codigo} creada.\nAnotá el nombre real SOLO en KeePassXC, en una entrada {codigo}.")
+
+    def limpiar(self):
+        if ruta := self.elegir("Archivo a limpiar"):
+            r = sh("mat2", ruta)
+            self.aviso("Copia limpia creada (.cleaned). Revisala antes de publicar."
+                       if r.returncode == 0 else "No se pudo limpiar:\n" + r.stderr + r.stdout)
+
+    def transcribir(self):
+        ruta = self.elegir("Audio o video")
+        if not ruta:
+            return
+        def tarea():
+            wav = Path(os.environ["XDG_RUNTIME_DIR"], "pg.wav")  # en RAM
+            try:
+                ok = sh("ffmpeg", "-y", "-i", ruta, "-ar", "16000", "-ac", "1", str(wav)).returncode == 0
+                ok = ok and sh("whisper-cli", "-m", MODELO, "-l", "es", "-f", str(wav),
+                               "-otxt", "-of", ruta).returncode == 0
+            finally:
+                wav.unlink(missing_ok=True)
+            return ok, f"Transcripción: {ruta}.txt" if ok else "Falló la transcripción"
+        self.aviso("Transcribiendo; puede tardar. Te aviso al terminar.")
+        self.en_hilo(tarea, lambda r: self.aviso(r[1]))
+
+    def copia(self):
+        destino = self.elegir("Carpeta en OTRO USB", carpeta=True)
+        carpetas = [c for c in ("Documentos", "Documents", "Fuentes") if (HOME / c).is_dir()]
+        if not destino or not carpetas:
+            return
+        salida = f"{destino}/pressguard-{time.strftime('%Y%m%d-%H%M%S')}.tar.gpg"
+        def tarea():
+            tar = subprocess.Popen(["tar", "-C", str(HOME), "-cf", "-", *carpetas], stdout=subprocess.PIPE)
+            gpg = subprocess.run(["gpg", "--no-symkey-cache", "--symmetric", "--cipher-algo", "AES256",
+                                  "-o", salida], stdin=tar.stdout)
+            tar.stdout.close()
+            ok = tar.wait() == 0 and gpg.returncode == 0
+            return ok, "Copia creada: " + salida if ok else "La copia FALLÓ; no la des por buena"
+        self.en_hilo(tarea, lambda r: self.aviso(r[1]))
+
+if __name__ == "__main__":
+    w = Panel()
+    w.connect("destroy", Gtk.main_quit)
+    w.show_all()
+    Gtk.main()

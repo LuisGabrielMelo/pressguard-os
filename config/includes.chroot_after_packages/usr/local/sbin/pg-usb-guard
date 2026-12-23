@@ -1,0 +1,5 @@
+#!/bin/bash
+# Apaga de inmediato si se retira el USB de arranque.
+dev=$(findmnt -no SOURCE /run/live/medium) || exit 1
+while [[ -b $dev ]]; do sleep 1; done
+echo o > /proc/sysrq-trigger
