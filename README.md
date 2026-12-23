@@ -141,3 +141,4 @@ Todavía no se especifica una licencia para este repositorio. **No asumas que el
 ## Descargo de responsabilidad
 
 Este software se proporciona con fines de desarrollo, prueba y evaluación, sin garantías de funcionamiento, disponibilidad o adecuación para un propósito particular. El usuario es responsable de evaluar los riesgos, proteger sus datos y verificar el software antes de utilizarlo. La presencia de herramientas de privacidad o cifrado no garantiza anonimato ni protección frente a un adversario determinado.
+# pressguard-os
